@@ -14,7 +14,14 @@ public struct SettingsView: View {
         VStack(spacing: 0) {
             // Header Banner
             HStack(spacing: 12) {
-                if let icon = NSImage(named: "SiriEdgeMenuBarIcon_128") ?? NSImage(named: "SiriEdgeMenuBarIcon") {
+                if let logoPath = Bundle.main.path(forResource: "MagicLogo", ofType: "png"),
+                   let icon = NSImage(contentsOfFile: logoPath) ?? NSImage(named: "MagicLogo") {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 36, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                } else if let icon = NSImage(named: "SiriEdgeMenuBarIcon_128") ?? NSImage(named: "SiriEdgeMenuBarIcon") {
                     Image(nsImage: icon)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -30,9 +37,9 @@ public struct SettingsView: View {
                 }
                 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("SiriEdge")
+                    Text("Magic Animations")
                         .font(.system(size: 16, weight: .bold))
-                    Text("Apple Intelligence Animated Edge Glow")
+                    Text("Animated Edge Glow")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                 }
@@ -315,7 +322,7 @@ public struct SettingsView: View {
     // MARK: - Helpers
     
     private var hasScreenCapturePermission: Bool {
-        CGPreflightScreenCaptureAccess()
+        SystemAudioMonitor.isSystemAudioAvailable
     }
     
     private var isGlowActive: Bool {

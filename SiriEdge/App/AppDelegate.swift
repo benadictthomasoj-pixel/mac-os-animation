@@ -48,6 +48,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         evaluateTriggerState(animated: true)
     }
     
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        return false
+    }
+    
     private func parseCommandLineArguments() {
         let args = CommandLine.arguments
         if args.contains("--auto") {
@@ -91,7 +95,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             button.imagePosition = .imageOnly
             button.imageScaling = .scaleProportionallyDown
             button.title = ""
-            button.toolTip = "SiriEdge"
+            button.toolTip = "Magic Animations"
         }
         
         let menu = NSMenu()
@@ -128,7 +132,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         
         menu.addItem(NSMenuItem.separator())
         
-        let quitItem = NSMenuItem(title: "Quit SiriEdge", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit Magic Animations", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
         
@@ -256,7 +260,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             defer: false
         )
         window.center()
-        window.title = "SiriEdge Settings"
+        window.title = "Magic Animations Settings"
         window.contentView = NSHostingView(rootView: SettingsView())
         window.isReleasedWhenClosed = false
         

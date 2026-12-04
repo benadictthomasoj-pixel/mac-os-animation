@@ -244,8 +244,8 @@ struct Uniforms {
     float backwardWakeLength;
     float vibrancy;
     float overallOpacity;
-    float pad0;
-    float pad1;
+    float musicWave;
+    float beatSwell;
     float4 pulsePositions;
     float4 pulseIntensities;
 };
@@ -369,15 +369,25 @@ fragment float4 edgeFragmentShader(
     }
     
     float d = max(0.0, inwardDist);
+    float edgeFeather = smoothstep(maxExtent, maxExtent * 0.45, d);
+    
+    float waveSpeed = 1.8 + u.musicWave * 2.6;
+    float wavePrimary = 0.5 + 0.5 * sin(perimeterU * 6.2831853 * 4.0 - u.time * waveSpeed);
+    float waveSecondary = 0.5 + 0.5 * cos(perimeterU * 6.2831853 * 2.0 + u.time * (waveSpeed * 0.65));
+    float rockWave = mix(wavePrimary, waveSecondary, 0.35);
+    float musicPresence = clamp(u.musicWave * 0.42 + u.beatSwell * 0.58, 0.0, 1.0);
+    float longitudinalMod = 1.0 + musicPresence * (0.28 * rockWave - 0.08);
+    
     float coreW = u.coreWidth;
     float innerW = u.innerGlowWidth * u.stateGlowMultiplier;
     float wakeW = u.wakeWidth * u.stateGlowMultiplier;
     float bloomR = u.bloomRadius * u.stateGlowMultiplier;
     
-    float baseLineCore = exp(-pow(d / max(coreW, 0.5), 1.8)) * u.baseIntensity;
-    float baseLineGlow = exp(-pow(d / max(innerW, 1.0), 1.5)) * (u.baseIntensity * 0.35);
-    float baseWeight = baseLineCore + baseLineGlow;
-    float3 baseColor = sampleSiriPalette(perimeterU + u.time * 0.03 * u.stateSpeed, u.vibrancy * 0.90);
+    float baseLineCore = exp(-pow(d / max(coreW, 0.5), 1.8)) * u.baseIntensity * longitudinalMod;
+    float baseLineGlow = exp(-pow(d / max(innerW, 1.0), 1.5)) * (u.baseIntensity * 0.35) * longitudinalMod;
+    float baseWeight = (baseLineCore + baseLineGlow) * edgeFeather;
+    float colorShift = perimeterU + u.time * 0.03 * u.stateSpeed + musicPresence * 0.06 * rockWave;
+    float3 baseColor = sampleSiriPalette(colorShift, u.vibrancy * 0.92);
     
     float3 colorAccum = baseColor * baseWeight;
     float alphaAccum = baseWeight;
@@ -393,10 +403,10 @@ fragment float4 edgeFragmentShader(
         
         float coreLongitudinal = exp(-pow(absDist / 0.038, 2.0));
         float coreTransverse = exp(-pow(d / max(coreW, 0.5), 1.8));
-        float coreWeight = coreLongitudinal * coreTransverse * u.coreIntensity * pulseInt;
+        float coreWeight = coreLongitudinal * coreTransverse * u.coreIntensity * pulseInt * longitudinalMod * edgeFeather;
         
         float3 pColor = sampleSiriPalette(pulsePos + 0.05, u.vibrancy);
-        float coreGlint = coreLongitudinal * exp(-pow(d / max(coreW * 0.55, 0.35), 2.2)) * 0.20;
+        float coreGlint = coreLongitudinal * exp(-pow(d / max(coreW * 0.55, 0.35), 2.2)) * 0.16;
         float3 lightPointColor = mix(pColor, float3(1.0, 1.0, 1.0), coreGlint);
         
         colorAccum += lightPointColor * coreWeight;
@@ -407,7 +417,7 @@ fragment float4 edgeFragmentShader(
             : exp(-pow((-sDist) / max(u.backwardWakeLength, 0.01), 1.5));
             
         float wakeTransverse = exp(-pow(d / max(wakeW, 0.8), 1.4));
-        float wakeWeight = wakeLongitudinal * wakeTransverse * u.wakeIntensity * pulseInt;
+        float wakeWeight = wakeLongitudinal * wakeTransverse * u.wakeIntensity * pulseInt * longitudinalMod * edgeFeather;
         float3 wakeColor = sampleSiriPalette(pulsePos + sDist * 0.25, u.vibrancy * 0.95);
         
         colorAccum += wakeColor * wakeWeight;
@@ -415,14 +425,15 @@ fragment float4 edgeFragmentShader(
         
         float bloomLong = exp(-pow(absDist / 0.14, 2.0));
         float bloomTrans = exp(-pow(d / max(bloomR, 1.0), 1.25));
-        float bloomWeight = bloomLong * bloomTrans * u.bloomIntensity * pulseInt;
+        float bloomWeight = bloomLong * bloomTrans * u.bloomIntensity * pulseInt * edgeFeather;
         
         colorAccum += pColor * bloomWeight;
         alphaAccum += bloomWeight;
     }
     
     float3 finalRGB = colorAccum / max(alphaAccum, 0.001);
-    float alpha = clamp(alphaAccum * u.stateBrightness * u.masterAlpha * u.overallOpacity, 0.0, 1.0);
+    float rawAlpha = alphaAccum * u.stateBrightness * u.masterAlpha * u.overallOpacity;
+    float alpha = clamp(1.0 - exp(-rawAlpha * 1.15), 0.0, 1.0);
     
     if (alpha <= 0.002) {
         discard_fragment();

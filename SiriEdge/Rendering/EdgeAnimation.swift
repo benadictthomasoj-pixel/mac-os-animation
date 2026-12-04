@@ -106,6 +106,8 @@ public final class EdgeAnimation {
     
     public var cornerRadius: Float = 14.0
     private var lastRenderLogTime: Double = 0.0
+    private var smoothedMusicWave: Float = 0.0
+    private var smoothedBeatSwell: Float = 0.0
     
     // Cached render parameters from EdgeSettings
     public struct Config {
@@ -210,13 +212,31 @@ public final class EdgeAnimation {
             }
         }
         
-        // Base pulse speed: modulated subtly by music energy and beat transients
+        let isDynamic = (config.musicAnimationStyle == .dynamic)
+        
+        // Smooth audio and beat envelopes so rapid transients glide smoothly without pixel-breaking jumps
+        let dtFloat = Float(min(0.05, max(0.001, dt)))
+        let waveAttackRate: Float = 10.0
+        let waveReleaseRate: Float = 3.5
+        let targetWave = min(1.0, (audioLevel * 0.65 + bassLevel * 0.45) * config.reactivityMultiplier)
+        let waveRate = (targetWave > smoothedMusicWave) ? waveAttackRate : waveReleaseRate
+        smoothedMusicWave += (targetWave - smoothedMusicWave) * (1.0 - exp(-waveRate * dtFloat))
+        
+        let beatAttackRate: Float = 16.0
+        let beatReleaseRate: Float = 6.0
+        let targetBeat = min(1.0, beatPulse * config.beatMultiplier)
+        let beatRate = (targetBeat > smoothedBeatSwell) ? beatAttackRate : beatReleaseRate
+        smoothedBeatSwell += (targetBeat - smoothedBeatSwell) * (1.0 - exp(-beatRate * dtFloat))
+        
+        let activeWave = isMusicEnabled ? smoothedMusicWave : 0.0
+        let activeBeat = isMusicEnabled ? smoothedBeatSwell : 0.0
+        
+        // Base pulse speed: calm songs glide gently; rocking songs flow with smooth energy
         let speedBoost: Float
-        if isMusicEnabled && (audioLevel > 0.001 || beatPulse > 0.001) {
-            let isDynamic = (config.musicAnimationStyle == .dynamic)
-            let levelEffect = isDynamic ? (audioLevel * 0.14) : (audioLevel * 0.07)
-            let beatEffect = isDynamic ? (beatPulse * 0.22) : (beatPulse * 0.12)
-            speedBoost = (levelEffect + beatEffect) * config.reactivityMultiplier
+        if isMusicEnabled && (activeWave > 0.001 || activeBeat > 0.001) {
+            let levelEffect = isDynamic ? (activeWave * 0.22) : (activeWave * 0.08)
+            let beatEffect = isDynamic ? (activeBeat * 0.26) : (activeBeat * 0.10)
+            speedBoost = levelEffect + beatEffect
         } else {
             speedBoost = 0.0
         }
@@ -231,19 +251,20 @@ public final class EdgeAnimation {
                                    p2 < 0 ? p2 + 1.0 : p2,
                                    0.0)
         
-        let basePulseInt: Float = 1.0
-        let pulseInt = SIMD4<Float>(basePulseInt * 1.25, basePulseInt * 1.15, basePulseInt * 1.20, 0.0)
+        let basePulseInt: Float = 1.0 + (isDynamic ? activeBeat * 0.20 : activeBeat * 0.08)
+        let pulseInt = SIMD4<Float>(basePulseInt * 1.20, basePulseInt * 1.12, basePulseInt * 1.16, 0.0)
         
-        // Subtly modulate halo and brightness with audio energy
-        let glowBoost = (bassLevel * 0.15 * config.reactivityMultiplier + beatPulse * 0.20 * config.beatMultiplier)
+        // Keep inward glow strictly tight to the display bezel so it never pulls over screen content
+        let maxGlowExpansion: Float = isDynamic ? 0.16 : 0.08
+        let glowBoost = min(maxGlowExpansion, activeWave * 0.08 + activeBeat * 0.10)
         let glowMul = config.glowStrength * (1.0 + glowBoost) * (config.isBatterySaver ? 0.90 : 1.0)
         
-        let brightnessBoost = (audioLevel * 0.12 * config.reactivityMultiplier + beatPulse * 0.18 * config.beatMultiplier)
-        let effectiveBrightness = min(1.35, config.brightness * (1.0 + brightnessBoost))
+        let brightnessBoost = (activeWave * 0.12 + activeBeat * (isDynamic ? 0.22 : 0.10))
+        let effectiveBrightness = min(1.30, config.brightness * (1.0 + brightnessBoost))
         
-        let coreIntensity = 1.25 * (1.0 + beatPulse * 0.18 * config.beatMultiplier)
-        let wakeBoost = bassLevel * 0.15 * config.reactivityMultiplier + beatPulse * 0.20 * config.beatMultiplier
-        let bloomBoost = audioLevel * 0.15 * config.reactivityMultiplier + beatPulse * 0.20 * config.beatMultiplier
+        let coreIntensity = 1.18 * (1.0 + activeBeat * (isDynamic ? 0.25 : 0.12))
+        let wakeBoost = activeWave * 0.18 + activeBeat * (isDynamic ? 0.28 : 0.12)
+        let bloomBoost = activeWave * 0.12 + activeBeat * (isDynamic ? 0.18 : 0.08)
         
         bufferPointer.pointee.resolution = SIMD2<Float>(Float(size.width), Float(size.height))
         bufferPointer.pointee.scaleFactor = Float(scaleFactor)
@@ -253,21 +274,21 @@ public final class EdgeAnimation {
         bufferPointer.pointee.stateBrightness = effectiveBrightness
         bufferPointer.pointee.stateSpeed = config.speed
         bufferPointer.pointee.stateGlowMultiplier = glowMul
-        bufferPointer.pointee.coreWidth = 2.0
-        bufferPointer.pointee.innerGlowWidth = 4.5
-        bufferPointer.pointee.wakeWidth = 6.0
-        bufferPointer.pointee.bloomRadius = 12.0
-        bufferPointer.pointee.baseIntensity = 0.50 * (config.isBatterySaver ? 0.85 : 1.0)
+        bufferPointer.pointee.coreWidth = 1.8
+        bufferPointer.pointee.innerGlowWidth = 3.8
+        bufferPointer.pointee.wakeWidth = 5.0
+        bufferPointer.pointee.bloomRadius = 9.5
+        bufferPointer.pointee.baseIntensity = 0.48 * (config.isBatterySaver ? 0.85 : 1.0)
         bufferPointer.pointee.coreIntensity = coreIntensity
-        bufferPointer.pointee.wakeIntensity = (0.55 + wakeBoost) * (config.isBatterySaver ? 0.75 : 1.0)
-        bufferPointer.pointee.bloomIntensity = (0.25 + bloomBoost) * (config.isBatterySaver ? 0.80 : 1.0)
-        bufferPointer.pointee.maxGlowExtent = 20.0
-        bufferPointer.pointee.forwardPushLength = 0.045
-        bufferPointer.pointee.backwardWakeLength = 0.140
+        bufferPointer.pointee.wakeIntensity = (0.52 + wakeBoost) * (config.isBatterySaver ? 0.75 : 1.0)
+        bufferPointer.pointee.bloomIntensity = (0.22 + bloomBoost) * (config.isBatterySaver ? 0.80 : 1.0)
+        bufferPointer.pointee.maxGlowExtent = 15.0
+        bufferPointer.pointee.forwardPushLength = 0.050
+        bufferPointer.pointee.backwardWakeLength = 0.150
         bufferPointer.pointee.vibrancy = 1.0
         bufferPointer.pointee.overallOpacity = config.transparency
-        bufferPointer.pointee.pad0 = 0.0
-        bufferPointer.pointee.pad1 = 0.0
+        bufferPointer.pointee.pad0 = activeWave
+        bufferPointer.pointee.pad1 = isDynamic ? activeBeat : (activeBeat * 0.45)
         bufferPointer.pointee.pulsePositions = pulsePos
         bufferPointer.pointee.pulseIntensities = pulseInt
         
